@@ -298,19 +298,6 @@ std::string VertificationLib::LoadLicenseFromLocal() {
     return licenseData;
 }
 
-// =================================================================
-// 【核心引入】你在 Ubuntu 上用 openssl rsa -pubout 提取出来的公钥内容
-// 这里需要去掉头尾的 -----BEGIN PUBLIC KEY----- 和换行符，拼成一整串
-// =================================================================
-const std::string RSA_PUBLIC_KEY_B64 = R"(-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwpexW1exzok0b18HHpPk
-9t + 7lUmlwh8NjOwkP5lORlfIpiNJK0p0mghB1zV2kaHhnR11j5LsDMScG5H4NihF
-z + wlf308SHDWH4epsMxv5qejntajzo6o1FEvvrRFiFTvuzHrwTBCtjh2N9qgxzpA
-6W4zgrhymFKr + K6a7BJ9sgI5CNI + BE3agIWNjcFs6ren3OV5aBBt5AICV4n1fxZi
-6hGdDYmKXl54fgsCjGsYhKm / aQnM1zvnc1cunWKFfrDYCdERHyedmbqXyNpYsTHl
-fCh0sUKxqfRwzl5ZJ1XxUQT / 7Ck8mLadN + W474nlXiNYSxK4t5UxEPZCBC / fN5IY
-NQIDAQAB
----- - END PUBLIC KEY---- - )"; //公钥
 
 // 辅助工具：将标准的 RSA 公钥 Base64 转换为微软内部认的 BCRYPT_RSAKEY_BLOB 字节流
 // =================================================================
@@ -377,7 +364,7 @@ std::vector<unsigned char> VertificationLib::ConvertPemPubKeyToBcryptBlob(std::s
 // ==========================================
 // 公钥真正用在这里：RSA + SHA256 签名验证
 // ==========================================
-bool VertificationLib::WinRsaVerify(const std::vector<unsigned char>& cipherText, const std::vector<unsigned char>& signature) {
+bool VertificationLib::WinRsaVerify(const std::vector<unsigned char>& cipherText, const std::vector<unsigned char>& signature, const std::string& RSA_PUBLIC_KEY_B64) {
     BCRYPT_ALG_HANDLE hAlg = NULL;
     BCRYPT_KEY_HANDLE hKey = NULL;
     bool isDataValid = false;
@@ -500,7 +487,7 @@ std::string VertificationLib::WinAesDecrypt(const std::vector<unsigned char>& ci
 // ==========================================
 // 4. 终极验证：比对解密出的数据与本地指纹
 // ==========================================
-bool VertificationLib::VerifyAndLicense(const std::string& catchResponse, const std::string& localHardwareId) {
+bool VertificationLib::VerifyAndLicense(const std::string& catchResponse, const std::string& localHardwareId, const std::string& RSA_PUBLIC_KEY_B64) {
     // 从你发来的 JSON 中提取出 "license" 字段（这里可以用简单字符串查找或真正的 JSON 库）
     std::cout << "\n[JSON DEBUG] 本地/服务器license原始数据长度: " << catchResponse.size() << " 字节" << std::endl;
     std::cout << "[JSON DEBUG] 原始数据内容: \n" << catchResponse << "\n----------------------\n" << std::endl;
@@ -528,7 +515,7 @@ bool VertificationLib::VerifyAndLicense(const std::string& catchResponse, const 
 
     // 3. 使用硬编码公钥验证 RSA 数字签名
     std::cout << "[*] 正在使用硬编码公钥验证 RSA 数字签名..." << std::endl;
-    if (!WinRsaVerify(cipherText, signature)) {
+    if (!WinRsaVerify(cipherText, signature, RSA_PUBLIC_KEY_B64)) {
         std::cerr << "[-] 警报：RSA 签名验证失败！该许可证由非法第三方伪造，或者数据已被篡改！" << std::endl;
         return false; // 直接拒绝解密，把黑客拒之门外
     }
@@ -564,7 +551,7 @@ bool VertificationLib::VerifyAndLicense(const std::string& catchResponse, const 
     return true;
 }
 
-int VertificationLib::VerificationUI(std::string serverIp, std::string features, int port) {
+int VertificationLib::VerificationUI(std::string serverIp, std::string features, int port, const std::string& RSA_PUBLIC_KEY_B64) {
     std::cout << "=== 软件启动 ===" << std::endl;
     std::string activate_key;
     // 1. 获取本机的硬件指纹
@@ -579,7 +566,7 @@ int VertificationLib::VerificationUI(std::string serverIp, std::string features,
     if (!cachedResponse.empty()) {
         std::cout << "[+] 发现本地证书，正在进行本地审计..." << std::endl;
         // 调用我们之前写好的核心验证函数
-        isAuthorized = VerifyAndLicense(cachedResponse, localHardwareId);
+        isAuthorized = VerifyAndLicense(cachedResponse, localHardwareId, RSA_PUBLIC_KEY_B64);
     }
 
     // 3. 如果本地没有证书，或者本地证书过期/验签失败了，再走【网络激活】
@@ -591,7 +578,7 @@ int VertificationLib::VerificationUI(std::string serverIp, std::string features,
         std::string serverResponse = SendHardwareIdToServer(activate_key, features, serverIp, port);
 
         // 验证服务器返回的新证书
-        isAuthorized = VerifyAndLicense(serverResponse, localHardwareId);
+        isAuthorized = VerifyAndLicense(serverResponse, localHardwareId, RSA_PUBLIC_KEY_B64);
 
         if (isAuthorized) {
             // 核心：在线激活成功后，立刻持久化保存到本地，下次就能离线启动了！

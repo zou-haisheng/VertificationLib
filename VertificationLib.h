@@ -15,10 +15,10 @@ public:
     static std::string SendHardwareIdToServer(std::string activate_key, std::string features, std::string serverIp, int port);
     static bool SaveLicenseToLocal(const std::string& licenseData);
     static std::string LoadLicenseFromLocal();
-    static bool WinRsaVerify(const std::vector<unsigned char>& cipherText, const std::vector<unsigned char>& signature);
+    static bool WinRsaVerify(const std::vector<unsigned char>& cipherText, const std::vector<unsigned char>& signature, const std::string& RSA_PUBLIC_KEY_B64);
     static std::string WinAesDecrypt(const std::vector<unsigned char>& cipherText);
-    static bool VerifyAndLicense(const std::string& catchResponse, const std::string& localHardwareId);
-    static int VerificationUI(std::string serverIp, std::string features, int port);
+    static bool VerifyAndLicense(const std::string& catchResponse, const std::string& localHardwareId, const std::string& RSA_PUBLIC_KEY_B64);
+    static int VerificationUI(std::string serverIp, std::string features, int port, const std::string& RSA_PUBLIC_KEY_B64);
 
 private:
     // 辅助函数：计算 SHA-256（这里用简单的哈希处理演示，实际可用 OpenSSL 替代）
